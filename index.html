@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+   <title>丸シール ドットペイント</title>
+   <!-- Tailwind CSS CDN -->
+   <script src="https://cdn.tailwindcss.com"></script>
+   <!-- html2canvas（PNG保存用） -->
+   <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+
+   <style>
+       body {
+           font-family: 'Inter', sans-serif;
+           -webkit-font-smoothing: antialiased;
+           -moz-osx-font-smoothing: grayscale;
+           background-color: #f7f7f7;
+       }
+
+       .dot {
+           position: absolute;
+           border-radius: 50%;
+           pointer-events: none;
+           transition: transform 0.05s ease-out;
+           transform-origin: center center;
+       }
+
+       #canvas {
+           cursor: crosshair;
+           position: relative;
+           background-color: white;
+           border: 1px solid #e5e7eb;
+           box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1),
+                       0 2px 4px -2px rgba(0, 0, 0, 0.1);
+           min-height: 60vh;        /* モバイルでも使いやすい高さ */
+           touch-action: none;      /* 指でなぞってもスクロールしない */
+       }
+
+       .preview-circle {
+           box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.1);
+           transition: transform 0.1s;
+       }
+       .preview-circle:hover {
+           transform: scale(1.05);
+       }
+
+       button:disabled {
+           opacity: 0.4;
+           cursor: not-allowed;
+       }
+
+       @media (min-width: 1024px) {
+           /* PC ではキャンバスをもう少し大きく */
+           #canvas {
+               min-height: calc(100vh - 6rem);
+           }
+       }
+   </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+   <!-- ヘッダー -->
+   <header class="bg-gray-800 text-white shadow-lg p-3 lg:p-4 sticky top-0 z-10">
+       <h1 class="text-xl lg:text-2xl font-bold tracking-tight">
+           🔴 丸シール ドットペイント 🎨
+       </h1>
+   </header>
+
+   <!-- メインコンテンツ -->
+   <main class="flex-1 flex flex-col lg:flex-row p-3 lg:p-4 gap-4">
+
+       <!-- キャンバス -->
+       <section id="canvas-container" class="lg:flex-1 w-full order-1 lg:order-1">
+           <h2 class="text-base lg:text-lg font-semibold mb-2 text-gray-700 hidden lg:block">
+               キャンバス (タップ / なぞってシールを貼る)
+           </h2>
+           <div id="canvas" class="w-full h-full rounded-lg overflow-hidden">
+               <!-- ドットが追加される -->
+           </div>
+       </section>
+
+       <!-- コントロールパネル -->
+       <aside
+           id="controls"
+           class="lg:w-72 w-full order-2 lg:order-2 bg-white p-4 rounded-lg shadow-xl lg:sticky lg:top-20"
+       >
+           <h2 class="text-xl font-bold text-gray-800 mb-4 border-b pb-2">
+               コントロールパネル
+           </h2>
+
+           <!-- 1. 色 -->
+           <div class="mb-6">
+               <label class="block text-sm font-medium text-gray-700 mb-2">1. シールの色</label>
+               <div id="color-palette" class="flex flex-wrap gap-2">
+                   <!-- JSで生成 -->
+               </div>
+           </div>
+
+           <!-- 2. サイズ -->
+           <div class="mb-6">
+               <label class="block text-sm font-medium text-gray-700 mb-2">2. シールのサイズ</label>
+               <div id="size-palette" class="flex flex-wrap gap-3">
+                   <!-- 見た目の大きさはおおよそ、実際のサイズは data-size で制御 -->
+                   <button data-size="8"
+                       class="size-option w-8 h-8 rounded-full bg-gray-200 shadow-md transition hover:scale-110"
+                       title="小 (8px)"></button>
+                   <button data-size="16"
+                       class="size-option w-10 h-10 rounded-full bg-gray-200 shadow-md transition hover:scale-110"
+                       title="中 (16px)"></button>
+                   <button data-size="32"
+                       class="size-option w-12 h-12 rounded-full bg-gray-200 shadow-md transition hover:scale-110"
+                       title="大 (32px)"></button>
+                   <button data-size="64"
+                       class="size-option w-16 h-16 rounded-full bg-gray-200 shadow-md transition hover:scale-110"
+                       title="特大 (64px)"></button>
+                   <button data-size="128"
+                       class="size-option w-20 h-20 rounded-full bg-gray-200 shadow-md transition hover:scale-110"
+                       title="超特大 (128px)"></button>
+               </div>
+           </div>
+
+           <!-- 3. プレビュー -->
+           <div class="mb-6 p-4 bg-blue-50 border-l-4 border-blue-400 rounded-md">
+               <p class="text-sm font-medium text-blue-800 mb-2">3. 選択中のシール</p>
+               <div class="flex items-center space-x-4">
+                   <div id="preview"
+                        class="preview-circle"
+                        style="width: 32px; height: 32px; background-color: #ef4444;"></div>
+                   <span id="preview-text" class="text-lg font-semibold text-gray-700">
+                       赤色・大 (32px)
+                   </span>
+               </div>
+           </div>
+
+           <!-- アクションボタン -->
+           <div class="space-y-2">
+               <button
+                   id="undo-button"
+                   class="w-full bg-gray-500 hover:bg-gray-600 text-white font-semibold py-2 px-4 rounded-xl transition shadow-md hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-opacity-50"
+                   disabled
+               >
+                   ひとつ戻す ↩
+               </button>
+
+               <button
+                   id="download-button"
+                   class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-semibold py-2 px-4 rounded-xl transition shadow-md hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-opacity-50"
+               >
+                   作品をPNGで保存 💾
+               </button>
+
+               <button
+                   id="clear-button"
+                   class="w-full bg-red-500 hover:bg-red-600 text-white font-semibold py-3 px-4 rounded-xl transition shadow-md hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-opacity-50"
+               >
+                   キャンバスを全てクリア
+               </button>
+           </div>
+       </aside>
+   </main>
+
+   <script>
+       // ----- 状態 -----
+       let selectedColor = '#ef4444';
+       let selectedSize  = 32;
+       let isDrawing = false;
+       let activePointerId = null;
+
+       const canvas        = document.getElementById('canvas');
+       const colorPalette  = document.getElementById('color-palette');
+       const sizePalette   = document.getElementById('size-palette');
+       const clearButton   = document.getElementById('clear-button');
+       const undoButton    = document.getElementById('undo-button');
+       const downloadButton= document.getElementById('download-button');
+       const preview       = document.getElementById('preview');
+       const previewText   = document.getElementById('preview-text');
+
+       const colors = [
+           { name: '赤',       hex: '#ef4444' },
+           { name: 'オレンジ', hex: '#f97316' },
+           { name: '黄色',     hex: '#fcd34d' },
+           { name: '緑',       hex: '#10b981' },
+           { name: '青',       hex: '#3b82f6' },
+           { name: '紫',       hex: '#8b5cf6' },
+           { name: 'ピンク',   hex: '#ec4899' },
+           { name: '黒',       hex: '#1f2937' },
+           { name: '白',       hex: '#ffffff', border: true },
+       ];
+
+       // ----- UI更新 -----
+       function updatePreview() {
+           const colorObj = colors.find(c => c.hex === selectedColor);
+           const colorName = colorObj ? colorObj.name : 'カスタム';
+
+           let sizeName = '';
+           if (selectedSize <= 8)        sizeName = '小';
+           else if (selectedSize <= 16)  sizeName = '中';
+           else if (selectedSize <= 32)  sizeName = '大';
+           else if (selectedSize <= 64)  sizeName = '特大';
+           else                          sizeName = '超特大';
+
+           preview.style.backgroundColor = selectedColor;
+           preview.style.width  = `${selectedSize}px`;
+           preview.style.height = `${selectedSize}px`;
+
+           if (selectedColor === '#ffffff') {
+               preview.classList.add('border', 'border-gray-300');
+           } else {
+               preview.classList.remove('border', 'border-gray-300');
+           }
+
+           previewText.textContent = `${colorName}色・${sizeName} (${selectedSize}px)`;
+
+           // サイズボタン
+           document.querySelectorAll('.size-option').forEach(btn => {
+               if (parseInt(btn.dataset.size) === selectedSize) {
+                   btn.classList.add('ring-4', 'ring-blue-300', 'border-blue-500');
+                   btn.classList.remove('bg-gray-200');
+                   btn.style.backgroundColor = selectedColor;
+               } else {
+                   btn.classList.remove('ring-4', 'ring-blue-300', 'border-blue-500');
+                   btn.classList.add('bg-gray-200');
+                   btn.style.backgroundColor = '';
+               }
+           });
+
+           // カラーボタン
+           document.querySelectorAll('.color-option').forEach(btn => {
+               if (btn.dataset.color === selectedColor) {
+                   btn.classList.add('ring-4', 'ring-blue-300', 'border-blue-500');
+               } else {
+                   btn.classList.remove('ring-4', 'ring-blue-300', 'border-blue-500');
+               }
+           });
+
+           // Undoボタン有効/無効
+           undoButton.disabled = canvas.children.length === 0;
+       }
+
+       // ----- ドット配置 -----
+       function placeDotFromEvent(event) {
+           const rect = canvas.getBoundingClientRect();
+           const x = event.clientX - rect.left - (selectedSize / 2);
+           const y = event.clientY - rect.top  - (selectedSize / 2);
+
+           const dot = document.createElement('div');
+           dot.classList.add('dot');
+           dot.style.width  = `${selectedSize}px`;
+           dot.style.height = `${selectedSize}px`;
+           dot.style.left   = `${x}px`;
+           dot.style.top    = `${y}px`;
+           dot.style.backgroundColor = selectedColor;
+
+           if (selectedColor === '#ffffff') {
+               dot.style.border = '1px solid #ccc';
+           }
+
+           canvas.appendChild(dot);
+           updatePreview();
+       }
+
+       // ----- ポインタイベント -----
+       function handlePointerDown(event) {
+           if (event.target !== canvas) return;
+           event.preventDefault();
+
+           isDrawing = true;
+           activePointerId = event.pointerId;
+           canvas.setPointerCapture(activePointerId);
+           placeDotFromEvent(event);
+       }
+
+       function handlePointerMove(event) {
+           if (!isDrawing || event.pointerId !== activePointerId) return;
+           event.preventDefault();
+           placeDotFromEvent(event);
+       }
+
+       function stopDrawing(event) {
+           if (event.pointerId !== activePointerId) return;
+           isDrawing = false;
+           try {
+               canvas.releasePointerCapture(activePointerId);
+           } catch (e) {}
+           activePointerId = null;
+       }
+
+       // ----- 色・サイズ選択 -----
+       function handleColorSelection(event) {
+           const target = event.target.closest('.color-option');
+           if (!target) return;
+           selectedColor = target.dataset.color;
+           updatePreview();
+       }
+
+       function handleSizeSelection(event) {
+           const target = event.target.closest('.size-option');
+           if (!target) return;
+           selectedSize = parseInt(target.dataset.size, 10);
+           updatePreview();
+       }
+
+       // ----- Undo / Clear -----
+       function handleUndo() {
+           const last = canvas.lastElementChild;
+           if (last) {
+               canvas.removeChild(last);
+               updatePreview();
+           }
+       }
+
+       function handleClear() {
+           if (canvas.children.length === 0) return;
+           const ok = window.confirm('キャンバス上の全てのシールを消去してもよろしいですか？');
+           if (!ok) return;
+           canvas.innerHTML = '';
+           updatePreview();
+       }
+
+       // ----- PNG保存 -----
+       async function handleDownload() {
+           if (canvas.children.length === 0) {
+               alert('まだシールがありません。描いてから保存してください。');
+               return;
+           }
+
+           // 一時的にスクロールバーなどの影響を減らすため、canvasの周囲をそのままキャプチャ
+           const rect = canvas.getBoundingClientRect();
+           const clone = canvas.cloneNode(true);
+           // 背景白を確実に
+           clone.style.backgroundColor = '#ffffff';
+           clone.style.margin = '0';
+
+           // オフスクリーン用のラッパー
+           const wrapper = document.createElement('div');
+           wrapper.style.position = 'fixed';
+           wrapper.style.left = '-10000px';
+           wrapper.style.top  = '0';
+           wrapper.style.width  = rect.width + 'px';
+           wrapper.style.height = rect.height + 'px';
+           wrapper.appendChild(clone);
+           document.body.appendChild(wrapper);
+
+           try {
+               const resultCanvas = await html2canvas(clone, {
+                   backgroundColor: '#ffffff',
+                   scale: window.devicePixelRatio || 2
+               });
+
+               const link = document.createElement('a');
+               link.href = resultCanvas.toDataURL('image/png');
+               link.download = `dot-art-${Date.now()}.png`;
+               link.click();
+           } catch (e) {
+               console.error(e);
+               alert('画像の保存に失敗しました。');
+           } finally {
+               document.body.removeChild(wrapper);
+           }
+       }
+
+       // ----- 初期化 -----
+       function createColorPalette() {
+           colors.forEach(color => {
+               const button = document.createElement('button');
+               button.classList.add(
+                   'color-option',
+                   'w-10', 'h-10',
+                   'rounded-full',
+                   'border-2', 'border-gray-300',
+                   'shadow-inner',
+                   'transition', 'hover:scale-110',
+                   'focus:outline-none'
+               );
+               button.dataset.color = color.hex;
+               button.style.backgroundColor = color.hex;
+               button.title = color.name;
+
+               if (color.border) {
+                   button.classList.remove('border-gray-300');
+                   button.classList.add('border-gray-500');
+               }
+
+               colorPalette.appendChild(button);
+           });
+       }
+
+       function setupEventListeners() {
+           canvas.addEventListener('pointerdown', handlePointerDown);
+           canvas.addEventListener('pointermove', handlePointerMove);
+           canvas.addEventListener('pointerup', stopDrawing);
+           canvas.addEventListener('pointercancel', stopDrawing);
+           canvas.addEventListener('pointerleave', stopDrawing);
+
+           colorPalette.addEventListener('click', handleColorSelection);
+           sizePalette.addEventListener('click', handleSizeSelection);
+
+           undoButton.addEventListener('click', handleUndo);
+           clearButton.addEventListener('click', handleClear);
+           downloadButton.addEventListener('click', handleDownload);
+
+           window.addEventListener('resize', updatePreview);
+       }
+
+       window.onload = function() {
+           createColorPalette();
+           setupEventListeners();
+           updatePreview();
+       };
+   </script>
+</body>
+</html>
